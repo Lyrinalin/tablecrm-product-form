@@ -14,6 +14,7 @@ import {
     Loader2,
     CheckCircle2,
     Tag,
+    AlertCircle,
 } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -90,9 +91,26 @@ const CASHBACK_TYPES = [
     { value: "fixed", label: "Фиксированный" },
 ];
 
+// Mapping: which fields belong to which tab
+const TAB_FIELDS: Record<string, (keyof ProductFormData)[]> = {
+    main: ["name", "type", "code", "unit", "category", "global_category_id", "marketplace_price", "cashback_type", "chatting_percent"],
+    description: ["description_short", "description_long"],
+    seo: ["seo_title", "seo_description", "seo_keywords"],
+    extra: ["address", "latitude", "longitude"],
+};
+
+const FIELD_LABELS: Record<string, string> = {
+    name: "Название товара",
+    type: "Тип",
+    code: "Артикул",
+    description_short: "Краткое описание",
+    marketplace_price: "Цена",
+};
+
 export function ProductForm() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isSuccess, setIsSuccess] = useState(false);
+    const [showTabErrors, setShowTabErrors] = useState(false);
 
     const {
         register,
@@ -119,9 +137,24 @@ export function ProductForm() {
 
     const seoKeywords = watch("seo_keywords");
 
+    // Compute which tabs have errors
+    const tabErrors: Record<string, string[]> = {};
+    for (const [tab, fields] of Object.entries(TAB_FIELDS)) {
+        const errs: string[] = [];
+        for (const field of fields) {
+            if (errors[field]) {
+                errs.push(FIELD_LABELS[field] || field);
+            }
+        }
+        if (errs.length > 0) tabErrors[tab] = errs;
+    }
+
+    const hasTabError = (tab: string) => showTabErrors && tabErrors[tab];
+
     const onSubmit = async (data: ProductFormData) => {
         setIsSubmitting(true);
         setIsSuccess(false);
+        setShowTabErrors(false);
         try {
             await createProduct(data);
             setIsSuccess(true);
@@ -129,6 +162,7 @@ export function ProductForm() {
                 description: `Товар «${data.name}» добавлен в систему.`,
             });
             reset();
+            setShowTabErrors(false);
         } catch (error) {
             toast.error("Ошибка при создании товара", {
                 description:
@@ -139,25 +173,48 @@ export function ProductForm() {
         }
     };
 
+    const onInvalid = () => {
+        setShowTabErrors(true);
+        // Collect all error messages
+        const allErrors: string[] = [];
+        for (const tabErrs of Object.values(tabErrors)) {
+            allErrors.push(...tabErrs);
+        }
+        // Also check fresh errors from formState
+        const errorFields = Object.keys(errors) as (keyof ProductFormData)[];
+        const freshErrors = errorFields.map(f => FIELD_LABELS[f] || String(errors[f]?.message || f));
+        const uniqueErrors = [...new Set([...allErrors, ...freshErrors])];
+
+        toast.error("Заполните обязательные поля", {
+            description: uniqueErrors.length > 0
+                ? `Не заполнено: ${uniqueErrors.join(", ")}`
+                : "Проверьте все вкладки формы",
+        });
+    };
+
     return (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-6">
             <Tabs defaultValue="main" className="w-full">
                 <TabsList className="grid w-full grid-cols-4">
-                    <TabsTrigger value="main" className="gap-2">
+                    <TabsTrigger value="main" className="gap-2 relative">
                         <Package className="h-4 w-4" />
                         <span className="hidden sm:inline">Основное</span>
+                        {hasTabError("main") && <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse" />}
                     </TabsTrigger>
-                    <TabsTrigger value="description" className="gap-2">
+                    <TabsTrigger value="description" className="gap-2 relative">
                         <FileText className="h-4 w-4" />
                         <span className="hidden sm:inline">Описание</span>
+                        {hasTabError("description") && <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse" />}
                     </TabsTrigger>
-                    <TabsTrigger value="seo" className="gap-2">
+                    <TabsTrigger value="seo" className="gap-2 relative">
                         <Search className="h-4 w-4" />
                         <span className="hidden sm:inline">SEO</span>
+                        {hasTabError("seo") && <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse" />}
                     </TabsTrigger>
-                    <TabsTrigger value="extra" className="gap-2">
+                    <TabsTrigger value="extra" className="gap-2 relative">
                         <MapPin className="h-4 w-4" />
                         <span className="hidden sm:inline">Адрес</span>
+                        {hasTabError("extra") && <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse" />}
                     </TabsTrigger>
                 </TabsList>
 
